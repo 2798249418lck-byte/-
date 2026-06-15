@@ -1,14 +1,19 @@
 生产者启动: 学号=2311351103
 Topic: ecommerce_orders_2311351103
 ============================================================
-  [  1] ORD_2311351103_000001 | Apple Watch     |  6727.20 | PAID
-  [  2] ORD_2311351103_000002 | iPhone 15       |  7984.12 | UNPAID
-  [  3] ORD_2311351103_000003 | AirPods         |  3657.36 | SHIPPED
-  [  4] ORD_2311351103_000004 | AirPods         |  6522.79 | PAID
-  [  5] ORD_2311351103_000005 | iPad Air        |  9760.90 | PAID
-  [  6] ORD_2311351103_000006 | Apple Watch     |  5229.62 | PAID
-  [  7] ORD_2311351103_000007 | AirPods         |  5820.78 | PAID
-  [  8] ORD_2311351103_000008 | iPhone 15       |  5922.65 | PAID
-  [  9] ORD_2311351103_000009 | iPad Air        |  1798.71 | SHIPPED
-  [ 10] ORD_2311351103_000010 | iPad Air        |   589.79 | UNPAID
-成功发送10条订单数据到ecommerce_orders_2311351103
+  [ 1] ORD_2311351103_000001 | MacBook Pro     |  9653.05 | SHIPPED
+  [ 2] ORD_2311351103_000002 | Mac Mini        |  1245.85 | SHIPPED
+  [ 3] ORD_2311351103_000003 | iPhone 15       |  8126.85 | SHIPPED
+  [ 4] ORD_2311351103_000004 | Mac Mini        |  8168.77 | PAID
+  [ 5] ORD_2311351103_000005 | iPad Air        |  2294.60 | SHIPPED
+  [ 6] ORD_2311351103_000006 | AirPods         |  2939.35 | SHIPPED
+  [ 7] ORD_2311351103_000007 | MacBook Pro     |  5044.09 | SHIPPED
+  [ 8] ORD_2311351103_000008 | iPad Air        |  3410.82 | SHIPPED
+  [ 9] ORD_2311351103_000009 | AirPods         |  3385.44 | UNPAID
+  [10] ORD_2311351103_000010 | Apple Watch     |   628.19 | SHIPPED
+  [11] ORD_2311351103_000011 | AirPods         |  6387.74 | PAID
+  [12] ORD_2311351103_000012 | AirPods         |  8932.86 | SHIPPED
+  [13] ORD_2311351103_000013 | Apple Watch     |  3291.75 | PAID
+  [14] ORD_2311351103_000014 | Apple Watch     |  1966.77 | SHIPPED
+  [15] ORD_2311351103_000015 | MacBook Pro     |  9243.11 | PAID
+成功发送15条订单数据到ecommerce_orders_2311351103
