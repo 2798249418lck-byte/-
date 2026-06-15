@@ -1,0 +1,6 @@
+total 88M
+-rw-r--r-- 1 lenovo 197121  30M Jun 14 14:01 flink-s3-fs-hadoop-1.18.0.jar
+-rw-r--r-- 1 lenovo 197121 5.4M Jun 14 14:01 flink-sql-connector-kafka-3.0.1-1.18.jar
+-rw-r--r-- 1 lenovo 197121 4.4M Jun 15 10:29 hadoop-common-3.3.6.jar
+-rw-r--r-- 1 lenovo 197121 5.3M Jun 15 10:29 hadoop-hdfs-client-3.3.6.jar
+-rw-r--r-- 1 lenovo 197121  43M Jun 14 14:01 paimon-flink-1.18-0.8.0.jar
