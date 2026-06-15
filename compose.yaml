@@ -1,0 +1,207 @@
+# ==========================================
+# 《云计算与大数据处理》综合实验 - Docker Compose 完整集群
+# 学生: 刘成康  学号: 2311351103  班级: 23计科师资1班
+# ==========================================
+# 启动命令: docker compose up -d --scale spark-worker=3
+# 停止命令: docker compose down
+# ==========================================
+
+services:
+
+  # ==========================================
+  # 1. 消息中间件：Apache Kafka (KRaft 模式，无需 Zookeeper)
+  # ==========================================
+  kafka:
+    image: apache/kafka:3.7.0
+    container_name: bigdata-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # 三扇监听门：内部通信 / 控制器选举 / 外部宿主机接入
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:9092
+      # 网络穿透：内网用 kafka:29092，外网用 localhost:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # 单机模式防报错补丁
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # 限制 KAFKA 内存，防止卡顿
+      KAFKA_JVM_PERFORMANCE_OPTS: "-Xmx512m -Xms512m"
+      # Java 主目录
+      JAVA_HOME: /usr/lib/jvm/jre-11-openjdk
+    command:
+      - bash
+      - -c
+      - |
+        # Configure Kafka listeners
+        CONF=/opt/kafka/config/kraft/server.properties
+        sed -i 's|^listeners=.*|listeners=PLAINTEXT://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093|' $$CONF
+        sed -i 's|^advertised.listeners=.*|advertised.listeners=PLAINTEXT://kafka:29092,EXTERNAL://localhost:9092|' $$CONF
+        grep -q 'listener.security.protocol.map' $$CONF || echo 'listener.security.protocol.map=PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT' >> $$CONF
+        sed -i 's|^listener.security.protocol.map=.*|listener.security.protocol.map=PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT|' $$CONF
+        grep -q 'inter.broker.listener.name' $$CONF || echo 'inter.broker.listener.name=PLAINTEXT' >> $$CONF
+        grep -q 'controller.listener.names' $$CONF || echo 'controller.listener.names=CONTROLLER' >> $$CONF
+        # Format storage if not already formatted
+        if [ ! -f /tmp/kafka-formatted ]; then
+          CLUSTER_ID=$$(/opt/kafka/bin/kafka-storage.sh random-uuid)
+          /opt/kafka/bin/kafka-storage.sh format -t $$CLUSTER_ID -c /opt/kafka/config/kraft/server.properties --ignore-formatted
+          touch /tmp/kafka-formatted
+        fi
+        # Start Kafka
+        exec /opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/kraft/server.properties
+    networks:
+      - bigdata-network
+
+  # ==========================================
+  # 2. 对象存储：MinIO (数据湖物理底座，S3 协议兼容)
+  # ==========================================
+  minio:
+    image: minio/minio:latest
+    container_name: bigdata-minio
+    ports:
+      - "9000:9000"   # API 通信端口
+      - "9001:9001"   # Web Console 端口
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: password123
+      MINIO_ACCESS_KEY: admin
+      MINIO_SECRET_KEY: password123
+    command: server /data --console-address ":9001"
+    networks:
+      - bigdata-network
+
+  # ==========================================
+  # 3. 实时计算：Flink JobManager (核心大脑/包工头)
+  # ==========================================
+  jobmanager:
+    image: flink:1.18.0-scala_2.12-java11
+    container_name: bigdata-flink-jm
+    ports:
+      - "8081:8081"   # Flink Web 监控大屏
+    environment:
+      AWS_ACCESS_KEY_ID: admin
+      AWS_SECRET_ACCESS_KEY: password123
+      AWS_REGION: us-east-1
+      NO_PROXY: "minio,kafka,jobmanager,taskmanager,spark-master,localhost,127.0.0.1"
+      no_proxy: "minio,kafka,jobmanager,taskmanager,spark-master,localhost,127.0.0.1"
+      HTTP_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+    command:
+      - bash
+      - -c
+      - |
+        sed -i 's/jobmanager\.rpc\.address:.*/jobmanager.rpc.address: jobmanager/' /opt/flink/conf/flink-conf.yaml
+        sed -i 's/jobmanager\.bind-host:.*/jobmanager.bind-host: 0.0.0.0/' /opt/flink/conf/flink-conf.yaml
+        exec /opt/flink/bin/jobmanager.sh start-foreground
+    volumes:
+      # 挂载核心 Jar 包（逐个文件挂载，不覆盖 Flink 自带 lib）
+      - ./flink-jars/flink-sql-connector-kafka-3.0.1-1.18.jar:/opt/flink/lib/flink-sql-connector-kafka-3.0.1-1.18.jar
+      - ./flink-jars/paimon-flink-1.18-0.8.0.jar:/opt/flink/lib/paimon-flink-1.18-0.8.0.jar
+      - ./flink-jars/flink-s3-fs-hadoop-1.18.0.jar:/opt/flink/lib/flink-s3-fs-hadoop-1.18.0.jar
+      - ./flink-jars/hadoop-common-3.3.6.jar:/opt/flink/lib/hadoop-common-3.3.6.jar
+      - ./flink-jars/hadoop-hdfs-client-3.3.6.jar:/opt/flink/lib/hadoop-hdfs-client-3.3.6.jar
+      - paimon_shared_data:/opt/paimon-data
+    networks:
+      - bigdata-network
+
+  # ==========================================
+  # 4. 实时计算：Flink TaskManager (干活的工人)
+  # ==========================================
+  taskmanager:
+    image: flink:1.18.0-scala_2.12-java11
+    container_name: bigdata-flink-tm
+    depends_on:
+      - jobmanager
+    environment:
+      AWS_ACCESS_KEY_ID: admin
+      AWS_SECRET_ACCESS_KEY: password123
+      AWS_REGION: us-east-1
+      NO_PROXY: "minio,kafka,jobmanager,taskmanager,spark-master,localhost,127.0.0.1"
+      no_proxy: "minio,kafka,jobmanager,taskmanager,spark-master,localhost,127.0.0.1"
+      HTTP_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+    command:
+      - bash
+      - -c
+      - |
+        sed -i 's/jobmanager\.rpc\.address:.*/jobmanager.rpc.address: jobmanager/' /opt/flink/conf/flink-conf.yaml
+        sed -i 's/taskmanager\.host:.*/taskmanager.host: taskmanager/' /opt/flink/conf/flink-conf.yaml
+        exec /opt/flink/bin/taskmanager.sh start-foreground
+    volumes:
+      # 工人同样需要加载 Jar 包
+      - ./flink-jars/flink-sql-connector-kafka-3.0.1-1.18.jar:/opt/flink/lib/flink-sql-connector-kafka-3.0.1-1.18.jar
+      - ./flink-jars/paimon-flink-1.18-0.8.0.jar:/opt/flink/lib/paimon-flink-1.18-0.8.0.jar
+      - ./flink-jars/flink-s3-fs-hadoop-1.18.0.jar:/opt/flink/lib/flink-s3-fs-hadoop-1.18.0.jar
+      - ./flink-jars/hadoop-common-3.3.6.jar:/opt/flink/lib/hadoop-common-3.3.6.jar
+      - ./flink-jars/hadoop-hdfs-client-3.3.6.jar:/opt/flink/lib/hadoop-hdfs-client-3.3.6.jar
+      - paimon_shared_data:/opt/paimon-data
+    networks:
+      - bigdata-network
+
+  # ==========================================
+  # 5. 敏捷数据平台：Dinky (Flink SQL 网页开发中台)
+  # ==========================================
+  dinky:
+    image: dinkydocker/dinky-standalone-server:1.2.5-flink1.18
+    container_name: bigdata-dinky
+    ports:
+      - "8888:8888"
+    depends_on:
+      - jobmanager
+    volumes:
+      # Dinky 自定义 Jar 目录（Dinky 会自动扫描此目录）
+      - ./flink-jars:/opt/dinky/custom_jars
+    networks:
+      - bigdata-network
+
+  # ==========================================
+  # 6. 离线分析：Spark Master (资源大管家)
+  # ==========================================
+  spark-master:
+    image: apache/spark:3.5.8
+    container_name: bigdata-spark-master
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master --host spark-master --port 7077 --webui-port 8080
+    ports:
+      - "8080:8080"   # Spark Web 大屏
+      - "7077:7077"   # RPC 调度端口
+    volumes:
+      # 挂载实验目录，方便 docker exec 提交任务
+      - ./:/opt/spark-apps
+      - paimon_shared_data:/opt/paimon-data
+    networks:
+      - bigdata-network
+
+  # ==========================================
+  # 7. 离线分析：Spark Worker (打工人)
+  # ==========================================
+  spark-worker:
+    image: apache/spark:3.5.8
+    depends_on:
+      - spark-master
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+    environment:
+      SPARK_WORKER_CORES: 2
+      SPARK_WORKER_MEMORY: 2G
+    volumes:
+      - paimon_shared_data:/opt/paimon-data
+    networks:
+      - bigdata-network
+
+# ==========================================
+# 统一网络拓扑
+# ==========================================
+networks:
+  bigdata-network:
+    driver: bridge
+
+volumes:
+  paimon_shared_data:
+    driver: local
